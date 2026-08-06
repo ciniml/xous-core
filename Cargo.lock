@@ -200,6 +200,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "arm-debug"
+version = "0.1.0"
+dependencies = [
+ "rust-dap",
+]
+
+[[package]]
 name = "armv7"
 version = "0.2.1"
 source = "git+https://github.com/Foundation-Devices/armv7.git?branch=update#e37a72f420a5e6633d9f7802c7fd094ccf8ca1f9"
@@ -531,7 +538,7 @@ dependencies = [
  "rand_chacha 0.3.1",
  "rkyv 0.8.8",
  "sha2-bao1x",
- "usb-device",
+ "usb-device 0.2.8",
  "utralib 0.1.27",
  "ux-api",
  "xous 0.9.70 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -805,9 +812,9 @@ checksum = "5da9b3d9f6f585199287a473f4f8dfab6566cf827d15c00c219f53c645687ead"
 
 [[package]]
 name = "bitvec"
-version = "1.0.1"
+version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1bc2832c24239b0141d5674bb9174f9d68a8b5b3f2753311927c172ca46f7e9c"
+checksum = "ddcec3d12c579d40898fe0a9a358a803c23e9c52ca3c425707f81c9436211837"
 dependencies = [
  "funty",
  "radium",
@@ -1740,6 +1747,29 @@ dependencies = [
  "xous-api-names",
  "xous-api-ticktimer",
  "xous-usb-hid",
+]
+
+[[package]]
+name = "dabao-gdb"
+version = "0.1.0"
+dependencies = [
+ "arm-debug",
+ "bao1x-api 0.1.0",
+ "bao1x-hal",
+ "bao1x-hal-service",
+ "gdb-server-core",
+ "gdbstub 0.7.10",
+ "log",
+ "num-derive 0.4.2",
+ "num-traits",
+ "rust-dap",
+ "usb-bao1x",
+ "utralib 0.1.27",
+ "xous 0.9.70 (registry+https://github.com/rust-lang/crates.io-index)",
+ "xous-api-log",
+ "xous-api-names",
+ "xous-api-ticktimer",
+ "xous-ipc 0.10.10 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
@@ -2719,6 +2749,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d758ba1b47b00caf47f24925c0074ecb20d6dfcffe7f6d53395c0465674841a"
 
 [[package]]
+name = "gdb-server-core"
+version = "0.1.0"
+dependencies = [
+ "arm-debug",
+ "gdbstub 0.7.10",
+ "gdbstub_arch 0.3.3",
+ "heapless 0.7.17",
+ "rust-dap",
+]
+
+[[package]]
 name = "gdbstub"
 version = "0.6.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2733,12 +2774,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "gdbstub"
+version = "0.7.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5bafc7e33650ab9f05dcc16325f05d56b8d10393114e31a19a353b86fa60cfe7"
+dependencies = [
+ "bitflags 2.6.0",
+ "cfg-if",
+ "log",
+ "managed",
+ "num-traits",
+ "pastey",
+]
+
+[[package]]
 name = "gdbstub_arch"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eecb536c55c43593a00dde9074dbbdb0e81ce5f20dbca921400f8779c21dea9c"
 dependencies = [
- "gdbstub",
+ "gdbstub 0.6.6",
+ "num-traits",
+]
+
+[[package]]
+name = "gdbstub_arch"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c02bfe7bd65f42bcda751456869dfa1eb2bd1c36e309b9ec27f4888d41cf258"
+dependencies = [
+ "gdbstub 0.7.10",
  "num-traits",
 ]
 
@@ -4366,6 +4431,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
+name = "pastey"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
+
+[[package]]
 name = "pbkdf2"
 version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4649,6 +4720,12 @@ dependencies = [
  "opaque-debug",
  "universal-hash",
 ]
+
+[[package]]
+name = "portable-atomic"
+version = "1.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d20d5497ef88037a52ff98267d066e7f11fcc5e99bbfbd58a42336193aacec3"
 
 [[package]]
 name = "powerfmt"
@@ -5267,6 +5344,16 @@ dependencies = [
  "g2p",
  "image",
  "lru",
+]
+
+[[package]]
+name = "rust-dap"
+version = "0.3.0"
+dependencies = [
+ "bitflags 1.3.2",
+ "bitvec",
+ "num_enum 0.5.11",
+ "usb-device 0.3.2",
 ]
 
 [[package]]
@@ -6566,7 +6653,7 @@ dependencies = [
  "num-traits",
  "packed_struct",
  "rkyv 0.8.8",
- "usb-device",
+ "usb-device 0.2.8",
  "usbd-serial 0.1.1 (git+https://github.com/betrusted-io/usbd-serial.git?branch=v0.1.1-betrusted)",
  "utralib 0.1.27",
  "xous 0.9.70 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -6584,6 +6671,16 @@ version = "0.2.8"
 source = "git+https://github.com/betrusted-io/usb-device.git?branch=main#7ab6ba8120f3d7b6e0904a7ef33e27e192617fe9"
 dependencies = [
  "log",
+]
+
+[[package]]
+name = "usb-device"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98816b1accafbb09085168b90f27e93d790b4bfa19d883466b5e53315b5f06a6"
+dependencies = [
+ "heapless 0.8.0",
+ "portable-atomic",
 ]
 
 [[package]]
@@ -6610,7 +6707,7 @@ dependencies = [
  "rand_chacha 0.3.1",
  "rkyv 0.8.8",
  "trng",
- "usb-device",
+ "usb-device 0.2.8",
  "usbd-serial 0.1.1 (registry+https://github.com/rust-lang/crates.io-index)",
  "usbd_mass_storage 0.1.0",
  "usbd_scsi 0.1.1",
@@ -6638,7 +6735,7 @@ dependencies = [
  "num-traits",
  "rand 0.8.5",
  "rand_chacha 0.3.1",
- "usb-device",
+ "usb-device 0.2.8",
  "utralib 0.1.27",
  "vcell",
  "xous 0.9.70 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -6657,7 +6754,7 @@ checksum = "db75519b86287f12dcf0d171c7cf4ecc839149fe9f3b720ac4cfce52959e1dfe"
 dependencies = [
  "embedded-hal 0.2.7",
  "nb 0.1.3",
- "usb-device",
+ "usb-device 0.2.8",
 ]
 
 [[package]]
@@ -6667,7 +6764,7 @@ source = "git+https://github.com/betrusted-io/usbd-serial.git?branch=v0.1.1-betr
 dependencies = [
  "embedded-hal 0.2.7",
  "nb 0.1.3",
- "usb-device",
+ "usb-device 0.2.8",
 ]
 
 [[package]]
@@ -6679,7 +6776,7 @@ dependencies = [
  "nb 0.1.3",
  "packing 0.2.0",
  "typenum",
- "usb-device",
+ "usb-device 0.2.8",
  "usbd_mass_storage 0.1.0",
  "xous 0.9.70 (registry+https://github.com/rust-lang/crates.io-index)",
  "xous-api-ticktimer",
@@ -6696,7 +6793,7 @@ dependencies = [
  "nb 0.1.3",
  "packing 0.1.0",
  "typenum",
- "usb-device",
+ "usb-device 0.2.8",
  "usbd_mass_storage 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
@@ -6709,7 +6806,7 @@ dependencies = [
  "nb 0.1.3",
  "packing 0.2.0",
  "typenum",
- "usb-device",
+ "usb-device 0.2.8",
 ]
 
 [[package]]
@@ -6723,7 +6820,7 @@ dependencies = [
  "nb 0.1.3",
  "packing 0.1.0",
  "typenum",
- "usb-device",
+ "usb-device 0.2.8",
 ]
 
 [[package]]
@@ -6738,7 +6835,7 @@ dependencies = [
  "packing 0.1.0",
  "typenum",
  "uf2_block",
- "usb-device",
+ "usb-device 0.2.8",
  "usbd_bulk_only_transport 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "usbd_mass_storage 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
@@ -6752,7 +6849,7 @@ dependencies = [
  "nb 0.1.3",
  "packing 0.2.0",
  "typenum",
- "usb-device",
+ "usb-device 0.2.8",
  "usbd_bulk_only_transport 0.1.0",
  "usbd_mass_storage 0.1.0",
  "xous 0.9.70 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -7627,8 +7724,8 @@ dependencies = [
  "bitflags 1.3.2",
  "critical-section",
  "crossbeam-channel",
- "gdbstub",
- "gdbstub_arch",
+ "gdbstub 0.6.6",
+ "gdbstub_arch 0.2.4",
  "hex 0.4.3",
  "lazy_static",
  "loader",
@@ -7812,7 +7909,7 @@ dependencies = [
  "num_enum 0.6.1",
  "option-block",
  "packed_struct",
- "usb-device",
+ "usb-device 0.2.8",
 ]
 
 [[package]]

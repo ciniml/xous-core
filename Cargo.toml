@@ -125,6 +125,7 @@ members = [
   "bao1x-boot/sha2-bao1x",
   "apps-dabao/helloworld",
   "apps-dabao/dabao-console",
+  "apps-dabao/dabao-gdb",
   "services/swaptest1",
   "services/swaptest2",
 ]

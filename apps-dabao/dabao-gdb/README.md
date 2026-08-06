@@ -1,0 +1,62 @@
+# dabao-gdb
+
+Turns a dabao board into a standalone SWD debug probe that speaks the GDB
+Remote Serial Protocol over its USB CDC-ACM port. GDB attaches to it directly —
+no OpenOCD or probe-rs in between.
+
+## Wiring
+
+| dabao pin | SWD signal |
+|---|---|
+| PB1 | SWCLK |
+| PB2 | SWDIO |
+| PB3 | nRESET |
+| GND | GND |
+
+The pins are defined at the top of [src/main.rs](src/main.rs); change the
+constants there to move them. PB13/PB14 (console UART) and PC13 (USB SE0 /
+`PROG`) are reserved by the bootloader and must not be used.
+
+## Building
+
+This app depends on the [rust-dap](https://github.com/ida-kenta/rust-dap) tree
+being checked out next to `xous-core`, since the debugger stack (`rust-dap`,
+`arm-debug`, `gdb-server-core`) is consumed through relative path
+dependencies.
+
+```shell
+cargo xtask dabao dabao-gdb
+```
+
+Copy the resulting `loader.uf2`, `xous.uf2`, and `apps.uf2` from
+`target/riscv32imac-unknown-xous-elf/release/` onto the `BAOCHIP` volume.
+
+Target chip families are selected by cargo feature. The default build enables
+auto-detection across all of them (RP2040, nRF52, nRF54L); build with e.g.
+`--no-default-features --features gdb-target-nrf52` for a single-family probe.
+
+## Using
+
+```shell
+gdb-multiarch -ex 'target remote /dev/ttyACM0' \
+              -ex 'set architecture armv4t' \
+              -ex 'info registers'
+```
+
+The probe connects and halts the target before the first session, so GDB
+attaches to a stopped core. `monitor help` lists the available monitor
+commands (target reset, RTT bridging, nRF approtect/erase_all).
+
+## Console
+
+The RSP channel claims the USB serial port exclusively, so the Xous log console
+cannot use USB while this app runs. Watch the log on the physical UART instead:
+PB14 = TX, PB13 = RX, 3.3 V, 1,000,000 baud.
+
+## Performance
+
+Each SWD edge is an IPC round-trip to `bao1x-hal-service`, which puts SWCLK in
+the low kHz. SWD is static, so this is correct but slow — enough to validate
+register access, halt/resume, breakpoints, and flashing. Speeding it up means
+mapping the IOX registers into this process to skip the IPC, or offloading the
+bit sequence to a BIO core (the analogue of the RP2040 PIO transport).

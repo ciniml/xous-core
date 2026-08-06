@@ -1,0 +1,170 @@
+//! A standalone GDB server for the dabao board.
+//!
+//! The board becomes an SWD debug probe: GDB attaches to the USB CDC-ACM port
+//! that `usb-bao1x` enumerates and speaks the Remote Serial Protocol directly,
+//! with no OpenOCD or probe-rs in between.
+//!
+//!   gdb-multiarch -ex 'target remote /dev/ttyACMx' \
+//!                 -ex 'set architecture armv4t' -ex 'info registers'
+//!
+//! The protocol side (register/memory access, breakpoints, flashing, RTT) is
+//! `gdb-server-core` from the rust-dap tree; this crate supplies the SWD pins,
+//! the USB serial channel, and the session loop.
+//!
+//! Wiring: PB1 = SWCLK, PB2 = SWDIO, PB3 = nRESET, plus a ground connection to
+//! the target. Since the Xous console shares the USB serial port with the RSP
+//! channel, keep the log console on the physical UART (PB13/PB14) while this
+//! app runs.
+
+mod conn;
+mod swd;
+
+use std::sync::Arc;
+
+use arm_debug::ArmDebug;
+use bao1x_api::{IoxHal, IoxPort};
+use gdb_server_core::{core_tid, GdbTarget};
+use gdbstub::common::Signal;
+use gdbstub::stub::state_machine::GdbStubStateMachine;
+use gdbstub::stub::{GdbStubBuilder, MultiThreadStopReason};
+use rust_dap::bitbang::BitBangSwd;
+use rust_dap::{DapConfig, DapIdentity};
+
+use conn::{ConnRef, SerialConn};
+use swd::{IoxBidirPin, SpinDelay};
+
+/// SWD pins. All three are broken out on the dabao header and unused by the
+/// bootloader (which reserves PB13/PB14 for the console and PC13 for SE0).
+const SWCLK: (IoxPort, u8) = (IoxPort::PB, 1);
+const SWDIO: (IoxPort, u8) = (IoxPort::PB, 2);
+const NRESET: (IoxPort, u8) = (IoxPort::PB, 3);
+
+/// Cycles to spin after SYSRESETREQ before reconnecting to the target, sized
+/// for a target bootrom to come up (~16 ms of `nop`s at the bao1x fclk).
+const RESET_SETTLE_CYCLES: u32 = 100_000;
+
+/// How long the session loop parks when neither GDB nor the target has
+/// anything to say. Only reached while the target is halted, so it costs
+/// nothing but a little attach latency.
+const IDLE_POLL_MS: u64 = 20;
+
+type Swd = BitBangSwd<IoxBidirPin, IoxBidirPin, IoxBidirPin, SpinDelay>;
+type ProbeTarget = GdbTarget<Swd, SpinDelay>;
+
+fn main() {
+    log_server::init_wait().unwrap();
+    log::set_max_level(log::LevelFilter::Info);
+    log::info!("dabao-gdb: my PID is {}", xous::process::id());
+
+    let tt = ticktimer::Ticktimer::new().unwrap();
+    let hal = bao1x_hal_service::Hal::new();
+    // The session loop spends long stretches bit-banging SWD; let other
+    // processes (USB, log) run while it does.
+    hal.set_preemption(true);
+
+    // Wait for the rest of the system — notably the USB stack — to come up
+    // before claiming the serial port.
+    tt.sleep_ms(500).ok();
+
+    let iox = Arc::new(IoxHal::new());
+    let swd = BitBangSwd::new(
+        IoxBidirPin::new(iox.clone(), SWCLK.0, SWCLK.1),
+        IoxBidirPin::new(iox.clone(), SWDIO.0, SWDIO.1),
+        IoxBidirPin::new(iox.clone(), NRESET.0, NRESET.1),
+        SpinDelay,
+    );
+    let config = DapConfig::new(
+        DapIdentity {
+            serial_number: "dabao-gdb",
+            product: "dabao GDB server",
+            ..DapIdentity::default()
+        },
+        bao1x_hal::board::DEFAULT_FCLK_FREQUENCY,
+    );
+    let mut target = ProbeTarget::new(ArmDebug::new(swd, config), SpinDelay, RESET_SETTLE_CYCLES, 0, 0);
+
+    let mut conn = SerialConn::new();
+    log::info!("dabao-gdb: SWCLK={:?}{} SWDIO={:?}{} nRESET={:?}{}", SWCLK.0, SWCLK.1, SWDIO.0, SWDIO.1, NRESET.0, NRESET.1);
+
+    // Connect and halt before the first session so GDB attaches to a stopped
+    // target, then drop anything a fast-attaching GDB piled up meanwhile.
+    target.connect_and_halt();
+    conn.purge();
+    log::info!("dabao-gdb: ready for GDB on the USB serial port");
+
+    // One iteration per GDB session. The state machine carries per-session
+    // protocol state (notably no-ack mode), so it must be rebuilt after every
+    // disconnect: the next GDB starts in ack mode and its leading '+' would
+    // error a stub still in no-ack mode.
+    let mut packet_buffer = [0u8; 4096];
+    loop {
+        let gdb = match GdbStubBuilder::new(ConnRef(&mut conn)).with_packet_buffer(&mut packet_buffer).build() {
+            Ok(g) => g,
+            Err(e) => {
+                log::error!("couldn't build gdb stub: {:?}", e);
+                return;
+            }
+        };
+        let mut sm = match gdb.run_state_machine(&mut target) {
+            Ok(sm) => sm,
+            Err(e) => {
+                log::error!("couldn't start gdb session: {:?}", e);
+                return;
+            }
+        };
+
+        // Drive this session until GDB disconnects. A gdbstub error (e.g. a
+        // new GDB attaching while the previous session is still Running) ends
+        // the session the same way; the outer loop then rebuilds the stub.
+        loop {
+            let next = match sm {
+                GdbStubStateMachine::Idle(mut inner) => match inner.borrow_conn().read_byte() {
+                    Some(b) => inner.incoming_data(&mut target, b).ok(),
+                    None => {
+                        inner.borrow_conn().wait_readable(IDLE_POLL_MS);
+                        Some(GdbStubStateMachine::Idle(inner))
+                    }
+                },
+                GdbStubStateMachine::Running(mut inner) => {
+                    if let Some(b) = inner.borrow_conn().read_byte() {
+                        // Typically a Ctrl-C (0x03) to interrupt the target.
+                        inner.incoming_data(&mut target, b).ok()
+                    } else if let Some(reason) = target.poll_stopped() {
+                        // A core stopped on its own (breakpoint / watchpoint /
+                        // step done); the others were halted with it.
+                        inner.report_stop(&mut target, reason).ok()
+                    } else {
+                        Some(GdbStubStateMachine::Running(inner))
+                    }
+                }
+                GdbStubStateMachine::CtrlCInterrupt(inner) => {
+                    target.halt_running(None);
+                    inner
+                        .interrupt_handled(
+                            &mut target,
+                            Some(MultiThreadStopReason::SignalWithThread {
+                                tid: core_tid(0),
+                                signal: Signal::SIGINT,
+                            }),
+                        )
+                        .ok()
+                }
+                GdbStubStateMachine::Disconnected(_) => None,
+            };
+            match next {
+                Some(s) => sm = s,
+                None => break,
+            }
+        }
+
+        target.note_session_end();
+        log::info!("dabao-gdb: session ended; reconnecting to target");
+        // Drop the ended session's stale RX, re-establish the link (which may
+        // pulse nRESET to recover a wedged target), then purge again: a GDB
+        // that attached during the slow reconnect will have retransmitted its
+        // opening qSupported, and processing the stale copies desyncs framing.
+        conn.purge();
+        target.connect_and_halt();
+        conn.purge();
+    }
+}

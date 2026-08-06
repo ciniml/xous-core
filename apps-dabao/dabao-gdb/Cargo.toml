@@ -1,0 +1,49 @@
+[package]
+name = "dabao-gdb"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+log = "0.4.14"
+num-derive = { version = "0.4.2", default-features = false }
+num-traits = { version = "0.2.14", default-features = false }
+xous = "0.9.70"
+xous-ipc = "0.10.10"
+log-server = { package = "xous-api-log", version = "0.1.69" }
+xous-names = { package = "xous-api-names", version = "0.9.71" }
+ticktimer = { package = "xous-api-ticktimer", version = "0.9.70" }
+utralib = { version = "0.1.27", optional = true, default-features = false }
+
+bao1x-api = { path = "../../libs/bao1x-api" }
+bao1x-hal = { path = "../../libs/bao1x-hal", features = ["std"] }
+bao1x-hal-service = { path = "../../services/bao1x-hal-service" }
+usb-bao1x = { path = "../../services/usb-bao1x" }
+
+# The debugger stack lives in the rust-dap repository, checked out alongside
+# xous-core. `rust-dap` provides the bit-banging SWD transport, `arm-debug`
+# the ADIv5/Cortex-M layer, and `gdb-server-core` the gdbstub Target.
+rust-dap = { path = "../../../rust-dap/rust-dap" }
+arm-debug = { path = "../../../rust-dap/arm-debug" }
+gdb-server-core = { path = "../../../rust-dap/gdb-server-core" }
+gdbstub = { version = "0.7", default-features = false }
+
+[features]
+bao1x = ["utralib/bao1x", "usb-bao1x/bao1x"]
+board-dabao = [
+    "bao1x-hal/board-dabao",
+    "bao1x-hal-service/board-dabao",
+    "usb-bao1x/board-dabao",
+]
+# Target chip families the debugger can talk to. Defaults to auto-detection
+# across all supported families.
+gdb-target-rp2040 = ["gdb-server-core/gdb-target-rp2040"]
+gdb-target-nrf52 = ["gdb-server-core/gdb-target-nrf52"]
+gdb-target-nrf54 = ["gdb-server-core/gdb-target-nrf54"]
+gdb-target-auto = ["gdb-server-core/gdb-target-auto"]
+
+default = [
+    "gdb-target-auto",
+    "gdb-target-rp2040",
+    "gdb-target-nrf52",
+    "gdb-target-nrf54",
+]
