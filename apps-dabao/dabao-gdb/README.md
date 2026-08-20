@@ -19,9 +19,10 @@ constants there to move them. PB13/PB14 (console UART) and PC13 (USB SE0 /
 
 ## Building
 
-This app depends on the [rust-dap](https://github.com/ida-kenta/rust-dap) tree
-being checked out next to `xous-core`, since the debugger stack (`rust-dap`,
-`arm-debug`, `gdb-server-core`) is consumed through relative path
+This app depends on the [rust-dap](https://github.com/ciniml/rust-dap) tree
+being checked out next to `xous-core` on the `gdb-server-core-extract` branch
+(the `gdb-server-core` crate is not on `main` yet), since the debugger stack
+(`rust-dap`, `arm-debug`, `gdb-server-core`) is consumed through relative path
 dependencies.
 
 ```shell
