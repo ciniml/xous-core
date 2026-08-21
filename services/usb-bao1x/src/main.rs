@@ -684,6 +684,24 @@ pub(crate) fn main_hw() -> ! {
             Opcode::SerialHookBinary => {
                 serial_listen_mode = SerialListenMode::BinaryListener;
                 serial_listener = msg_opt.take();
+                // deliver data that arrived while no listener was parked. Without this,
+                // bytes landing in the gap between deliveries stall in serial_buf until
+                // the *next* USB packet arrives - for request/response protocols like
+                // the GDB stub, that next packet is the host's timeout retransmission,
+                // and the stale + fresh copies then desync the whole exchange.
+                if !serial_buf.is_empty() {
+                    if let Some(mut rx_msg) = serial_listener.take() {
+                        let mut response = unsafe {
+                            Buffer::from_memory_message_mut(rx_msg.body.memory_message_mut().unwrap())
+                        };
+                        let mut buf = response.to_original::<UsbSerialBinary, _>().unwrap();
+                        let n = serial_buf.len().min(SERIAL_BINARY_BUFLEN);
+                        let at_most_one_page: Vec<u8> = serial_buf.drain(..n).collect();
+                        buf.d.extend_from_slice(&at_most_one_page);
+                        response.replace(buf).unwrap();
+                        // rx_msg drops here and responds to the listener immediately
+                    }
+                }
             }
             Opcode::SerialHookConsole => msg_scalar_unpack!(msg, _, _, _, _, {
                 let log_conn = xous::connect(xous::SID::from_bytes(b"xous-log-server ").unwrap()).unwrap();
