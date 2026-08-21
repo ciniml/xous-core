@@ -48,6 +48,24 @@ The probe connects and halts the target before the first session, so GDB
 attaches to a stopped core. `monitor help` lists the available monitor
 commands (target reset, RTT bridging, nRF approtect/erase_all).
 
+## Flashing automatically
+
+[flash.py](flash.py) reflashes and reboots the board in one shot — no button
+presses, no MSC mounting:
+
+```shell
+./flash.py ../../target/riscv32imac-unknown-xous-elf/release/apps.uf2
+```
+
+It pulses the board's reset line via an FT232H (RTS# / ADBUS2 wired to the
+reset button, common GND), waits for the boot1 bootloader to enumerate,
+streams the UF2 over the bootloader's USB-CDC console (`uf2` command,
+base64 blocks with per-block acks), then issues `boot`. Requires `bootwait`
+to be enabled once in boot1 (enter the bootloader with PROG held, type
+`bootwait`), so that a plain reset parks the board in the bootloader.
+Only needs python3 + pyserial. `--no-reset` / `--no-boot` skip either end
+of the cycle.
+
 ## Console
 
 The RSP channel claims the USB serial port exclusively, so the Xous log console
