@@ -783,11 +783,37 @@ pub(crate) fn main_hw() -> ! {
                 let buffer = unsafe { Buffer::from_memory_message(msg.body.memory_message().unwrap()) };
                 let data = buffer.to_original::<UsbSerialBinary, _>().unwrap();
                 let mut total_sent = 0;
-                for chunk in data.d.chunks(crate::hw::SERIAL_MAX_PACKET_SIZE) {
-                    match cu.serial_port.write(chunk) {
-                        Ok(sent) => total_sent += sent,
-                        Err(e) => {
-                            log::error!("Error in SerialSendData: {:?}", e);
+                // a partial or refused write must be retried, not dropped: callers like the
+                // GDB stub rely on every byte of a response going out, and a silently
+                // truncated packet desyncs the whole protocol stream
+                'send: for chunk in data.d.chunks(crate::hw::SERIAL_MAX_PACKET_SIZE) {
+                    let mut written = 0;
+                    let mut spins = 0;
+                    while written < chunk.len() {
+                        match cu.serial_port.write(&chunk[written..]) {
+                            Ok(sent) if sent > 0 => {
+                                written += sent;
+                                total_sent += sent;
+                                spins = 0;
+                            }
+                            Ok(_) | Err(usb_device::UsbError::WouldBlock) => {
+                                // tx buffer full; the IRQ-driven poll drains it as the
+                                // host reads. Yield and retry, bounded in case the host
+                                // stops reading entirely.
+                                spins += 1;
+                                if spins > 10_000 {
+                                    log::error!(
+                                        "SerialSendData: tx stalled, dropping {} bytes",
+                                        data.d.len() - total_sent
+                                    );
+                                    break 'send;
+                                }
+                                xous::yield_slice();
+                            }
+                            Err(e) => {
+                                log::error!("Error in SerialSendData: {:?}", e);
+                                break 'send;
+                            }
                         }
                     }
                 }
