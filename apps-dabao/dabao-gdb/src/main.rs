@@ -119,7 +119,10 @@ fn main() {
         loop {
             let next = match sm {
                 GdbStubStateMachine::Idle(mut inner) => match inner.borrow_conn().read_byte() {
-                    Some(b) => inner.incoming_data(&mut target, b).ok(),
+                    Some(b) => inner
+                        .incoming_data(&mut target, b)
+                        .inspect_err(|e| log::warn!("dabao-gdb: session error (idle): {:?}", e))
+                        .ok(),
                     None => {
                         inner.borrow_conn().wait_readable(IDLE_POLL_MS);
                         Some(GdbStubStateMachine::Idle(inner))
@@ -128,11 +131,17 @@ fn main() {
                 GdbStubStateMachine::Running(mut inner) => {
                     if let Some(b) = inner.borrow_conn().read_byte() {
                         // Typically a Ctrl-C (0x03) to interrupt the target.
-                        inner.incoming_data(&mut target, b).ok()
+                        inner
+                            .incoming_data(&mut target, b)
+                            .inspect_err(|e| log::warn!("dabao-gdb: session error (running): {:?}", e))
+                            .ok()
                     } else if let Some(reason) = target.poll_stopped() {
                         // A core stopped on its own (breakpoint / watchpoint /
                         // step done); the others were halted with it.
-                        inner.report_stop(&mut target, reason).ok()
+                        inner
+                            .report_stop(&mut target, reason)
+                            .inspect_err(|e| log::warn!("dabao-gdb: session error (stop report): {:?}", e))
+                            .ok()
                     } else {
                         Some(GdbStubStateMachine::Running(inner))
                     }
