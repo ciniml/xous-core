@@ -592,7 +592,8 @@ pub(crate) fn main_hw() -> ! {
             Opcode::IrqSerialRx => {
                 if let Some(scalar) = msg.body.scalar_message() {
                     let valid_bytes = scalar.arg1;
-                    serial_buf.extend_from_slice(&cu.serial_rx[..valid_bytes]);
+                    let ring_ofs = scalar.arg2;
+                    serial_buf.extend_from_slice(&cu.serial_rx_ring[ring_ofs..ring_ofs + valid_bytes]);
                     match serial_listen_mode {
                         SerialListenMode::NoListener => {
                             match std::str::from_utf8(&serial_buf) {
