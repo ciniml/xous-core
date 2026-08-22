@@ -15,7 +15,16 @@ use usb_bao1x::UsbHid;
 /// Bytes received from the host but not yet consumed by the stub. Bounded so a
 /// host that floods the port while the stub is busy in a long SWD operation
 /// can't grow it without limit; the RSP recovers dropped bytes by retransmit.
-const RX_QUEUE_LIMIT: usize = 4096;
+/// A burst of GDB `X` (binary write) packets can arrive faster than the stub
+/// consumes them: a 4 KiB `restore` is ~9 packets of ~520 B back to back. The
+/// queue must hold the whole burst or the tail packet is dropped and GDB times
+/// out waiting for its OK.
+const RX_QUEUE_LIMIT: usize = 16384;
+
+/// Total RX bytes dropped because the queue was full (readable via `monitor diag`).
+pub static RX_DROPPED_TOTAL: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// High-water mark of the RX queue (readable via `monitor diag`).
+pub static RX_HIGH_WATER: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
 
 #[derive(Default)]
 struct RxQueue {
@@ -55,10 +64,13 @@ impl SerialConn {
                     for b in data {
                         if q.bytes.len() >= RX_QUEUE_LIMIT {
                             q.dropped += 1;
+                            RX_DROPPED_TOTAL.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
                         } else {
                             q.bytes.push_back(b);
                         }
                     }
+                    let hw = q.bytes.len() as u32;
+                    RX_HIGH_WATER.fetch_max(hw, core::sync::atomic::Ordering::Relaxed);
                     cv.notify_all();
                 }
             }

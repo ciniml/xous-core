@@ -700,6 +700,13 @@ impl DapTransport for BioSwd {
             lvl0, lvl1, diag::get(&diag::LAST_LVL0), diag::get(&diag::LAST_LVL1)
         );
         let _ = writeln!(out, "bioswd: core={:?} swclk=BIO{} swdio=BIO{}", self.grant.cores, SWCLK_BIT, SWDIO_BIT);
+        let _ = writeln!(
+            out,
+            "rsp-rx: dropped_total={} high_water={} (queue limit {})",
+            crate::conn::RX_DROPPED_TOTAL.load(core::sync::atomic::Ordering::Relaxed),
+            crate::conn::RX_HIGH_WATER.load(core::sync::atomic::Ordering::Relaxed),
+            16384
+        );
     }
 }
 

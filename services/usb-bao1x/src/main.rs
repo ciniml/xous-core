@@ -152,6 +152,8 @@ pub(crate) fn main_hw() -> ! {
     let mut serial_listener: Option<xous::MessageEnvelope> = None;
     let mut serial_listen_mode: SerialListenMode = SerialListenMode::NoListener;
     let mut serial_buf = Vec::<u8>::new();
+    // read cursor into cu.serial_rx_ring (see hw.rs); main-loop only
+    let mut serial_rx_rd: usize = 0;
     let mut serial_rx_trigger = false; // when true, the condition was met to pass data to the listener (but the listener was not yet installed)
 
     // under the theory that PIDs cannot be forged.
@@ -591,9 +593,37 @@ pub(crate) fn main_hw() -> ! {
             }),
             Opcode::IrqSerialRx => {
                 if let Some(scalar) = msg.body.scalar_message() {
-                    let valid_bytes = scalar.arg1;
-                    let ring_ofs = scalar.arg2;
-                    serial_buf.extend_from_slice(&cu.serial_rx_ring[ring_ofs..ring_ofs + valid_bytes]);
+                    // Drain every length-prefixed entry between our read cursor and
+                    // the IRQ's write cursor (arg1). Robust against coalesced or
+                    // lost notifications: each one delivers all pending entries.
+                    let wr = scalar.arg1;
+                    let ring = &cu.serial_rx_ring;
+                    let ring_len = ring.len();
+                    let mut guard = 0;
+                    while serial_rx_rd != wr && guard < 4096 {
+                        guard += 1;
+                        if serial_rx_rd + 4 > ring_len {
+                            serial_rx_rd = 0;
+                            continue;
+                        }
+                        let len = u32::from_le_bytes([
+                            ring[serial_rx_rd], ring[serial_rx_rd + 1], ring[serial_rx_rd + 2], ring[serial_rx_rd + 3],
+                        ]) as usize;
+                        if len == 0 {
+                            // wrap sentinel
+                            serial_rx_rd = 0;
+                            continue;
+                        }
+                        let start = serial_rx_rd + 4;
+                        if start + len > ring_len {
+                            // corrupt; resync to writer
+                            serial_rx_rd = wr;
+                            break;
+                        }
+                        serial_buf.extend_from_slice(&ring[start..start + len]);
+                        serial_rx_rd = start + ((len + 3) & !3);
+                    }
+                    let valid_bytes = serial_buf.len(); // for the existing delivery logic below
                     match serial_listen_mode {
                         SerialListenMode::NoListener => {
                             match std::str::from_utf8(&serial_buf) {

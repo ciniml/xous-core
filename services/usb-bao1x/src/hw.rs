@@ -30,7 +30,7 @@ pub const SERIAL_MAX_PACKET_SIZE: usize = 512;
 /// Staging ring for received serial data, sized for several packets so data
 /// already handed to the main loop isn't overwritten by packets that arrive
 /// before the main loop gets around to draining it.
-pub const SERIAL_RX_RING_LEN: usize = SERIAL_MAX_PACKET_SIZE * 8;
+pub const SERIAL_RX_RING_LEN: usize = 32768;
 
 #[repr(align(32))]
 pub struct Bao1xUsb<'a> {
@@ -61,7 +61,12 @@ pub struct Bao1xUsb<'a> {
     // it asynchronously, so a second packet arriving first would overwrite the one the
     // pending message points at (GDB's back-to-back ack + packet hit this every time).
     pub serial_rx_ring: [u8; SERIAL_RX_RING_LEN],
-    // write cursor into serial_rx_ring; only touched in interrupt context
+    // write cursor into serial_rx_ring; only touched in interrupt context.
+    // Entries are length-prefixed: [u32 len][len bytes], padded to 4. An entry
+    // never wraps; if it doesn't fit at the end, a zero-length sentinel is
+    // written and the cursor restarts at 0. The main loop keeps its own read
+    // cursor and drains everything up to the write cursor, so a lost
+    // notification only delays delivery instead of dropping data.
     pub serial_rx_wr: usize,
     // an error reporter for the double lock condition, which we need to figure out how to handle still.
     // used for debugging, the idea is to query this in userspace to try and pick up the double-lock problem
@@ -293,23 +298,24 @@ pub(crate) fn composite_handler(_irq_no: usize, arg: *mut usize) {
                 if device.poll(&mut [class, serial as &mut dyn UsbClass<_>]) {
                     if let Ok(count) = serial.read(&mut usb.serial_rx) {
                         if count > 0 {
-                            // stage the packet in the ring where the next packet can't
-                            // overwrite it, and tell the main loop where it landed
-                            if usb.serial_rx_wr + count > usb.serial_rx_ring.len() {
+                            let need = 4 + ((count + 3) & !3);
+                            let ring_len = usb.serial_rx_ring.len();
+                            if usb.serial_rx_wr + need > ring_len {
+                                // sentinel: zero length means "wrap to 0"
+                                if usb.serial_rx_wr + 4 <= ring_len {
+                                    usb.serial_rx_ring[usb.serial_rx_wr..usb.serial_rx_wr + 4]
+                                        .copy_from_slice(&0u32.to_le_bytes());
+                                }
                                 usb.serial_rx_wr = 0;
                             }
                             let ofs = usb.serial_rx_wr;
-                            usb.serial_rx_ring[ofs..ofs + count].copy_from_slice(&usb.serial_rx[..count]);
-                            usb.serial_rx_wr += count;
+                            usb.serial_rx_ring[ofs..ofs + 4].copy_from_slice(&(count as u32).to_le_bytes());
+                            usb.serial_rx_ring[ofs + 4..ofs + 4 + count].copy_from_slice(&usb.serial_rx[..count]);
+                            usb.serial_rx_wr = ofs + need;
+                            // notification is a hint only; the main loop drains by cursor
                             xous::try_send_message(
                                 usb.conn,
-                                Message::new_scalar(
-                                    Opcode::IrqSerialRx.to_usize().unwrap(),
-                                    count,
-                                    ofs,
-                                    0,
-                                    0,
-                                ),
+                                Message::new_scalar(Opcode::IrqSerialRx.to_usize().unwrap(), usb.serial_rx_wr, 0, 0, 0),
                             )
                             .ok();
                         }
