@@ -49,7 +49,7 @@ type Swd = BioSwd;
 type ProbeTarget = GdbTarget<Swd, SpinDelay>;
 
 /// Initial SWD bit rate for the BIO engine (Hz).
-const SWD_FREQ_HZ: u32 = 1_000_000;
+const SWD_FREQ_HZ: u32 = 8_000_000;
 
 fn main() {
     log_server::init_wait().unwrap();

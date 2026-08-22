@@ -296,6 +296,21 @@ bio_code!(swd_kernel, SWD_KERNEL_START, SWD_KERNEL_END,
   "40:",
     "mv x17, x11",       // result code → FIFO1
     "mv x17, x2",        // read data → FIFO1
+    // Idle cycles: the DP/AP only advance on SWCLK edges, so stopping the clock
+    // right after the parity bit leaves the AP transaction unfinished until the
+    // next header is clocked in and the DP answers WAIT (measured: ~75% of AP
+    // reads retried at 8 MHz). Clock 8 idle bits (SWDIO low) after pushing the
+    // results, so the host pops them while the clocks run.
+    "mv x23, x8",        // SWDIO low
+    "li x6, 8",
+  "42:",
+    "mv x23, x9",
+    "mv x20, x0",
+    "mv x22, x5",
+    "mv x20, x0",
+    "addi x6, x6, -1",
+    "bne x6, x0, 42b",
+    "mv x22, x4",        // SWDIO idle high again
     "j 10b",
     // ---- seq_write (opcode 1): clock out `count` bits from following words ----
   "60:",
@@ -486,6 +501,12 @@ impl BioSwd {
         })
     }
 
+}
+
+/// FIFO-level polls before `wait_results` falls back to the timed loop.
+const SPIN_POLLS: u32 = 4000;
+
+impl BioSwd {
     fn push_cmd(&mut self, word: u32) {
         self.tx.csr.wo(bio_bdma::SFR_TXF0, word);
     }
@@ -499,6 +520,17 @@ impl BioSwd {
         // kernel fails fast instead of stalling connect retries for minutes.
         // Wall-clock bounded: yield_slice() returns almost immediately when no
         // other process is runnable, so counting yields is not a time budget.
+        // Fast path: spin on the FIFO level without touching the ticktimer.
+        // One transfer is ~25-50 us of wire time, and `elapsed_ms()` is an IPC
+        // round trip that alone costs a comparable amount; consulting it per
+        // transfer made the host-side overhead (~70 us/word) dominate the
+        // SWD clock. A few thousand CSR reads cover several transfers' worth
+        // of wire time before we fall back to the timed, yielding loop.
+        for _ in 0..SPIN_POLLS {
+            if self.rx.csr.rf(bio_bdma::SFR_FLEVEL_PCLK_REGFIFO_LEVEL1) >= n {
+                return true;
+            }
+        }
         let t0 = self.tt.elapsed_ms();
         loop {
             if self.rx.csr.rf(bio_bdma::SFR_FLEVEL_PCLK_REGFIFO_LEVEL1) >= n {
@@ -692,6 +724,13 @@ impl DapTransport for BioSwd {
             "bioswd: connects={} seq_writes={} transfers={} ok={} timeouts={}",
             diag::get(&diag::CONNECTS), diag::get(&diag::SEQ_WRITES),
             diag::get(&diag::TRANSFERS), diag::get(&diag::OK), diag::get(&diag::TIMEOUTS)
+        );
+        let _ = writeln!(
+            out,
+            "bioswd: ack histogram [0..7,par,other]={:?} reads={}/{} writes={}/{}",
+            diag::CODES.iter().map(diag::get).collect::<Vec<u32>>(),
+            diag::get(&diag::READS_OK), diag::get(&diag::READS),
+            diag::get(&diag::WRITES_OK), diag::get(&diag::WRITES)
         );
         let _ = writeln!(
             out,
