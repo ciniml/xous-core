@@ -147,10 +147,15 @@ impl Connection for SerialConn {
 
     fn flush(&mut self) -> Result<(), Self::Error> {
         if !self.tx.is_empty() {
-            // serial_send caps at one page per call; feed it in slices so long
-            // packets (register dumps, memory reads) go out whole.
-            for chunk in self.tx.chunks(usb_bao1x::SERIAL_BINARY_BUFLEN) {
+            // Hand the USB service at most one HS packet (512 B) per IPC and
+            // flush after each, so the service's 1 KiB tx buffer never holds
+            // more than one in-flight packet. Large 'm' responses (memory
+            // dumps) were arriving corrupted past ~512 B when pushed in 3840 B
+            // chunks; keeping the tx buffer shallow avoids the main-loop /
+            // IRQ-poll contention on the usbd-serial buffer.
+            for chunk in self.tx.chunks(512) {
                 self.usb.serial_send(chunk)?;
+                self.usb.serial_flush()?;
             }
             self.tx.clear();
         }
