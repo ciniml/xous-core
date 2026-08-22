@@ -16,22 +16,19 @@
 //! channel, keep the log console on the physical UART (PB13/PB14) while this
 //! app runs.
 
+mod bioswd;
 mod conn;
-mod swd;
-
-use std::sync::Arc;
 
 use arm_debug::ArmDebug;
-use bao1x_api::{IoxHal, IoxPort};
+use bao1x_api::IoxPort;
 use gdb_server_core::{core_tid, GdbTarget};
 use gdbstub::common::Signal;
 use gdbstub::stub::state_machine::GdbStubStateMachine;
 use gdbstub::stub::{GdbStubBuilder, MultiThreadStopReason};
-use rust_dap::bitbang::BitBangSwd;
 use rust_dap::{DapConfig, DapIdentity};
 
+use bioswd::{BioSwd, SpinDelay};
 use conn::{ConnRef, SerialConn};
-use swd::{IoxBidirPin, SpinDelay};
 
 /// SWD pins. All three are broken out on the dabao header and unused by the
 /// bootloader (which reserves PB13/PB14 for the console and PC13 for SE0).
@@ -48,8 +45,11 @@ const RESET_SETTLE_CYCLES: u32 = 100_000;
 /// nothing but a little attach latency.
 const IDLE_POLL_MS: u64 = 20;
 
-type Swd = BitBangSwd<IoxBidirPin, IoxBidirPin, IoxBidirPin, SpinDelay>;
+type Swd = BioSwd;
 type ProbeTarget = GdbTarget<Swd, SpinDelay>;
+
+/// Initial SWD bit rate for the BIO engine (Hz).
+const SWD_FREQ_HZ: u32 = 1_000_000;
 
 fn main() {
     log_server::init_wait().unwrap();
@@ -66,13 +66,10 @@ fn main() {
     // before claiming the serial port.
     tt.sleep_ms(500).ok();
 
-    let iox = Arc::new(IoxHal::new());
-    let swd = BitBangSwd::new(
-        IoxBidirPin::new(iox.clone(), SWCLK.0, SWCLK.1),
-        IoxBidirPin::new(iox.clone(), SWDIO.0, SWDIO.1),
-        IoxBidirPin::new(iox.clone(), NRESET.0, NRESET.1),
-        SpinDelay,
-    );
+    // SWCLK/SWDIO are fixed to PB1/PB2 inside the BIO kernel; only nRESET is
+    // passed as a CPU-driven GPIO. SWCLK/SWDIO consts below document the wiring.
+    let _ = (SWCLK, SWDIO);
+    let swd = BioSwd::new(NRESET, SWD_FREQ_HZ).expect("couldn't bring up BIO SWD engine");
     let config = DapConfig::new(
         DapIdentity {
             serial_number: "dabao-gdb",
@@ -90,6 +87,14 @@ fn main() {
     // target, then drop anything a fast-attaching GDB piled up meanwhile.
     target.connect_and_halt();
     conn.purge();
+    target.transport_mut().log_diag("after connect_and_halt");
+    {
+        let d = target.diag();
+        log::info!(
+            "dabao-gdb: connect: attempts={} ok_attempt={:#x} detect={:#x} halt={:#x} dhcsr={:#x} dpidr={:#010x}",
+            d[0], d[1], d[2], d[3], d[4], d[6]
+        );
+    }
     log::info!("dabao-gdb: ready for GDB on the USB serial port");
 
     // One iteration per GDB session. The state machine carries per-session

@@ -111,7 +111,7 @@ def send_uf2(ser, path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("uf2", nargs="+", help="UF2 file(s) to flash, in order")
-    ap.add_argument("--ftdi", default="/dev/ttyUSB0", help="FT232H serial port (reset control)")
+    ap.add_argument("--ftdi", default="/dev/serial/by-id/usb-0403_6014-if00-port0", help="FT232H serial port (reset control)")
     ap.add_argument("--no-reset", action="store_true", help="skip reset (already in bootloader)")
     ap.add_argument("--no-boot", action="store_true", help="stay in bootloader after flashing")
     ap.add_argument("--timeout", type=float, default=20.0, help="enumeration wait in seconds")
