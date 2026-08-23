@@ -48,6 +48,10 @@ const IDLE_POLL_MS: u64 = 20;
 type Swd = BioSwd;
 type ProbeTarget = GdbTarget<Swd, SpinDelay>;
 
+/// Poll RTT on every Nth Running-loop iteration (each iteration already does a
+/// DHCSR read), so bridging doesn't double the SWD traffic while running.
+const RTT_RUNNING_DECIMATION: u32 = 4;
+
 /// Initial SWD bit rate for the BIO engine (Hz).
 const SWD_FREQ_HZ: u32 = 8_000_000;
 
@@ -102,6 +106,7 @@ fn main() {
     // disconnect: the next GDB starts in ack mode and its leading '+' would
     // error a stub still in no-ack mode.
     let mut packet_buffer = [0u8; 4096];
+    let mut rtt_tick: u32 = 0;
     loop {
         let gdb = match GdbStubBuilder::new(ConnRef(&mut conn)).with_packet_buffer(&mut packet_buffer).build() {
             Ok(g) => g,
@@ -148,6 +153,15 @@ fn main() {
                             .inspect_err(|e| log::warn!("dabao-gdb: session error (stop report): {:?}", e))
                             .ok()
                     } else {
+                        // Bridge the target's RTT up channel (after `monitor rtt
+                        // attach`) into GDB's console as `O` packets. The USB
+                        // stack has no spare endpoint for a second CDC port, so
+                        // the RSP channel carries it; decimated because every
+                        // iteration already costs a DHCSR read over SWD.
+                        rtt_tick = rtt_tick.wrapping_add(1);
+                        if rtt_tick % RTT_RUNNING_DECIMATION == 0 {
+                            target.rtt_emit_console(inner.borrow_conn());
+                        }
                         Some(GdbStubStateMachine::Running(inner))
                     }
                 }

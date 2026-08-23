@@ -48,6 +48,23 @@ The probe connects and halts the target before the first session, so GDB
 attaches to a stopped core. `monitor help` lists the available monitor
 commands (target reset, RTT bridging, nRF approtect/erase_all).
 
+### RTT
+
+The board's USB stack has no spare endpoint for a second CDC port (the
+bao1x core has 4 IN + 4 OUT endpoints, all taken by HID + the RSP port), so
+the RTT terminal is carried on the RSP channel instead: while the target
+runs, up-channel text is forwarded to GDB as console output (`O` packets)
+and shows up in the GDB window in real time.
+
+```
+(gdb) monitor rtt scan              # find the control block in target RAM
+(gdb) monitor rtt attach 0x20000408
+(gdb) continue                      # RTT lines print here while running
+(gdb) monitor rtt dump              # while halted: drain what accumulated
+```
+
+Only target -> host is bridged; there is no down channel on this board.
+
 ## Flashing automatically
 
 [flash.py](flash.py) reflashes and reboots the board in one shot — no button
